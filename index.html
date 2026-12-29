@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AR tape measure</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#ffd01e">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23ffd01e'/%3E%3Cpath d='M8 20v24M20 20v13M32 20v24M44 20v13M56 20v24' stroke='%23161616' stroke-width='5'/%3E%3C/svg%3E">
+<style>
+:root{--tape:#ffd01e;--ink:#161616;--bg:#fff;--fg:#161616;--dim:#5c5c5c;--line:#e2e2e2}
+@media(prefers-color-scheme:dark){:root{--bg:#161616;--fg:#f4f4f4;--dim:#aaa;--line:#363636}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 Roboto,system-ui,sans-serif}
+button,input{font:inherit;color:inherit}
+button{min-height:44px;border:0;cursor:pointer;touch-action:manipulation}
+:focus-visible{outline:3px solid #2d7ff9;outline-offset:2px}
+[hidden]{display:none!important}
+header{background:var(--tape);color:var(--ink);padding:calc(48px + env(safe-area-inset-top)) 20px 0}
+.wrap{max-width:620px;margin:auto}
+h1{font-size:44px;line-height:1.05;margin:0 0 12px;font-weight:800;letter-spacing:-.02em}
+header p{margin:0 0 24px;max-width:34em}
+#start{width:100%;min-height:60px;border-radius:14px;background:var(--ink);color:#fff;font-size:19px;font-weight:700}
+#start:disabled{opacity:.45}
+#status{min-height:24px;margin:12px 0 20px;font-weight:500}
+.ticks{height:46px;margin:0 -20px;background:
+ repeating-linear-gradient(90deg,var(--ink) 0 3px,transparent 3px 96px) 0 100%/100% 46px no-repeat,
+ repeating-linear-gradient(90deg,var(--ink) 0 2px,transparent 2px 48px) 0 100%/100% 30px no-repeat,
+ repeating-linear-gradient(90deg,var(--ink) 0 1px,transparent 1px 12px) 0 100%/100% 16px no-repeat}
+main{padding:24px 20px calc(40px + env(safe-area-inset-bottom))}
+h2{font-size:21px;margin:0}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}
+.quiet{background:none;border:1px solid var(--line);border-radius:10px;padding:0 14px}
+#list{list-style:none;margin:0 0 32px;padding:0}
+#list li{display:grid;grid-template-columns:minmax(0,1fr) auto 44px;gap:10px;align-items:center;border-bottom:1px solid var(--line);padding:8px 0}
+#list input{width:100%;min-height:44px;border:0;background:none;padding:0}
+#list b{font-size:18px;text-align:right}
+#list button{background:none;font-size:22px;color:var(--dim)}
+#empty{color:var(--dim);margin:0 0 32px}
+.tips{padding-left:20px;margin:8px 0 0}.tips li{margin-bottom:6px}
+
+#ar{position:fixed;inset:0;color:#fff;overflow:hidden;background:none;user-select:none;-webkit-user-select:none}
+#ar button{background:rgba(18,18,18,.78);border-radius:22px;padding:0 16px;font-weight:600}
+#ar button:disabled{opacity:.4}
+#top{position:absolute;inset:calc(14px + env(safe-area-inset-top)) 14px auto;display:flex;justify-content:space-between}
+#hint{position:absolute;top:calc(72px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:max-content;max-width:86vw;text-align:center;background:rgba(18,18,18,.78);padding:8px 16px;border-radius:14px;font-size:15px}
+#bottom{position:absolute;inset:auto 0 calc(24px + env(safe-area-inset-bottom));display:grid;gap:18px;justify-items:center}
+#live{font-size:32px;font-weight:800;line-height:1.1;text-shadow:0 1px 8px #000,0 0 2px #000;min-height:36px}
+#modes{display:flex;background:rgba(18,18,18,.78);border-radius:24px;padding:3px}
+#ar #modes button{background:none;padding:0 17px}
+#ar #modes button[aria-pressed=true]{background:var(--tape);color:var(--ink)}
+#acts{display:grid;grid-template-columns:96px 84px 96px;gap:18px;align-items:center}
+#ar #add{width:84px;height:84px;border-radius:50%;background:#fff;color:var(--ink);font-size:44px;font-weight:400;line-height:1;padding:0;border:5px solid var(--tape)}
+.tag{position:absolute;left:0;top:0;background:#fff;color:#161616;font-weight:700;font-size:15px;line-height:1;padding:6px 10px;border-radius:14px;white-space:nowrap;pointer-events:none;will-change:transform}
+.tag.total{background:var(--tape)}
+</style>
+</head>
+<body>
+<div id="home">
+  <header><div class="wrap">
+    <h1>AR tape measure</h1>
+    <p>Measure lengths, areas and heights with your camera. Nothing leaves your phone.</p>
+    <button id="start" disabled>Start measuring</button>
+    <div id="status" role="status">Checking for AR support…</div>
+  </div><div class="ticks"></div></header>
+  <main class="wrap">
+    <div class="row"><h2>Saved measurements</h2><span><button class="quiet" id="unitHome"></button> <button class="quiet" id="copy">Copy</button></span></div>
+    <ul id="list"></ul>
+    <p id="empty">Finished measurements appear here. Tap a name to change it.</p>
+    <h2>For better accuracy</h2>
+    <ul class="tips">
+      <li>Move the phone slowly from side to side for a few seconds first.</li>
+      <li>Use good light. Blank walls, glass and shiny surfaces track poorly.</li>
+      <li>Stay within about 10 ft of each point, and hold still as you add it.</li>
+      <li>Check against a tape before you cut or order anything.</li>
+    </ul>
+  </main>
+</div>
+
+<div id="ar" hidden>
+  <div id="tags"></div>
+  <div id="top"><button id="exit">Exit</button><button id="unitAr"></button></div>
+  <div id="hint" role="status"></div>
+  <div id="bottom">
+    <div id="live"></div>
+    <div id="modes">
+      <button data-m="line">Line</button><button data-m="path">Path</button><button data-m="area">Area</button><button data-m="height">Height</button>
+    </div>
+    <div id="acts"><button id="undo">Undo</button><button id="add" aria-label="Add point">+</button><button id="finish">Finish</button></div>
+  </div>
+</div>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+
+/* ---------- storage (optional: the page works without it) ---------- */
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+};
+let saved = store.get('measure.saved', []);
+let unit = store.get('measure.unit', 'ftin');
+const UNITS = { ftin: 'ft + in', in: 'inches', m: 'metric' };
+if (!UNITS[unit]) unit = 'ftin';
+
+/* ---------- formatting: values are always held in metres ---------- */
+function quarters(inches) {                       // nearest 1/4 inch
+  const q = Math.round(inches * 4), f = ['', '¼', '½', '¾'][q % 4], w = Math.floor(q / 4);
+  return (w || !f ? w : '') + f;
+}
+function fmtLen(m) {
+  if (unit === 'm') return m < 1 ? (m * 100).toFixed(1) + ' cm' : m.toFixed(2) + ' m';
+  const inches = Math.round(m / 0.0254 * 4) / 4;
+  if (unit === 'in' || inches < 12) return quarters(inches) + ' in';
+  const ft = Math.floor(inches / 12);
+  return ft + ' ft ' + quarters(inches - ft * 12) + ' in';
+}
+function fmtArea(a) {
+  if (unit === 'm') return a < 0.1 ? (a * 1e4).toFixed(0) + ' cm²' : a.toFixed(2) + ' m²';
+  const sqin = a / 0.00064516;
+  return unit === 'in' || sqin < 144 ? sqin.toFixed(0) + ' in²' : (sqin / 144).toFixed(1) + ' ft²';
+}
+const fmt = s => s.kind === 'area' ? fmtArea(s.value) : fmtLen(s.value);
+
+/* ---------- vectors ---------- */
+const sub = (a, b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
+const add3 = (a, b) => [a[0]+b[0], a[1]+b[1], a[2]+b[2]];
+const mul = (a, s) => [a[0]*s, a[1]*s, a[2]*s];
+const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+const dist = (a, b) => Math.hypot(a[0]-b[0], a[1]-b[1], a[2]-b[2]);
+const mix = (a, b, t) => add3(a, mul(sub(b, a), t));
+const xyz = p => [p.x, p.y, p.z];
+const pathLen = ps => ps.slice(1).reduce((s, p, i) => s + dist(ps[i], p), 0);
+function areaVector(ps) {                         // Newell: tolerates slightly non-flat outlines
+  const n = [0, 0, 0];
+  ps.forEach((p, i) => {
+    const a = sub(p, ps[0]), b = sub(ps[(i + 1) % ps.length], ps[0]);
+    n[0] += a[1]*b[2] - a[2]*b[1]; n[1] += a[2]*b[0] - a[0]*b[2]; n[2] += a[0]*b[1] - a[1]*b[0];
+  });
+  return mul(n, 0.5);
+}
+const polyArea = ps => Math.hypot(...areaVector(ps));
+function edgesCross(ps) {                         // tested in the outline's two widest axes
+  const lo = [0,1,2].map(k => Math.min(...ps.map(p => p[k]))), hi = [0,1,2].map(k => Math.max(...ps.map(p => p[k])));
+  const [i, j] = [0,1,2].sort((a, b) => (hi[b]-lo[b]) - (hi[a]-lo[a]));
+  const side = (a, b, c) => Math.sign((b[i]-a[i])*(c[j]-a[j]) - (b[j]-a[j])*(c[i]-a[i]));
+  const n = ps.length;
+  for (let a = 0; a < n; a++) for (let b = a + 2; b < n; b++) {
+    if (a === 0 && b === n - 1) continue;
+    const A = ps[a], B = ps[a+1], C = ps[b], D = ps[(b+1) % n];
+    if (side(A,B,C) * side(A,B,D) < 0 && side(C,D,A) * side(C,D,B) < 0) return true;
+  }
+  return false;
+}
+function heightAt(base, origin, dir) {            // where the line of sight passes closest to the vertical
+  const r = sub(base, origin), b = dir[1], den = 1 - b * b;
+  if (den < 0.02) return null;                    // looking almost straight up or down
+  const h = (b * dot(dir, r) - r[1]) / den, t = dot(dir, r) + h * b;
+  return t > 0 ? h : null;
+}
+
+/* ---------- home screen ---------- */
+const NAMES = { line: 'Length', path: 'Path', area: 'Area', height: 'Height' };
+function renderHome() {
+  $('unitHome').textContent = $('unitAr').textContent = UNITS[unit];
+  $('empty').hidden = saved.length > 0;
+  $('copy').hidden = !saved.length;
+  $('list').replaceChildren(...saved.map(s => {
+    const li = document.createElement('li'), name = document.createElement('input'),
+          val = document.createElement('b'), del = document.createElement('button');
+    name.value = s.name; name.setAttribute('aria-label', 'Name');
+    name.oninput = () => { s.name = name.value; store.set('measure.saved', saved); };
+    val.textContent = fmt(s);
+    del.textContent = '×'; del.setAttribute('aria-label', 'Delete ' + s.name);
+    del.onclick = () => { saved = saved.filter(x => x !== s); store.set('measure.saved', saved); renderHome(); };
+    li.append(name, val, del); return li;
+  }));
+}
+function nextUnit() {
+  const k = Object.keys(UNITS); unit = k[(k.indexOf(unit) + 1) % k.length];
+  store.set('measure.unit', unit); renderHome();
+}
+$('unitHome').onclick = $('unitAr').onclick = nextUnit;
+$('copy').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(saved.map(s => s.name + ': ' + fmt(s)).join('\n'));
+    $('copy').textContent = 'Copied';
+  } catch { $('copy').textContent = 'Copy failed'; }
+  setTimeout(() => $('copy').textContent = 'Copy', 1500);
+};
+const say = t => { $('status').textContent = t; };
+async function checkSupport() {
+  if (!isSecureContext) return say('AR needs an https:// address. Open the hosted copy of this page.');
+  if (!navigator.xr) return say('This browser has no AR support. Open this page in Chrome on Android.');
+  try {
+    if (!await navigator.xr.isSessionSupported('immersive-ar'))
+      return say('AR is not available. Install or update Google Play Services for AR, then reload.');
+  } catch (e) { return say('AR is blocked on this page (' + e.name + ').'); }
+  $('start').disabled = false; say('AR is ready.');
+}
+
+/* ---------- AR state ---------- */
+let session = null, gl, prog, vbuf, refSpace, hitSource, mode = 'line';
+let items = [], cur = null, ret = null, live = null, lastFrame = null, lastHit = null, notice = '', noticeEnd = 0;
+const P = p => p.pos;
+const flash = t => { notice = t; noticeEnd = performance.now() + 2600; };
+const buzz = ms => { try { navigator.vibrate?.(ms); } catch {} };
+
+function measured(it) {
+  const ps = it.pts.map(P);
+  if (it.kind === 'height') return Math.abs(it.h);
+  return it.kind === 'area' ? polyArea(ps) : pathLen(ps);
+}
+const isComplete = it => !!it && (it.kind === 'height' ? it.h != null : it.pts.length >= (it.kind === 'area' ? 3 : 2));
+
+function finish() {
+  const it = cur; cur = null;
+  if (!isComplete(it)) return;
+  items.push(it);
+  const n = saved.filter(s => s.kind === it.kind).length + 1;
+  it.record = { kind: it.kind, value: measured(it), name: NAMES[it.kind] + ' ' + n, time: Date.now() };
+  saved.unshift(it.record); store.set('measure.saved', saved);
+  if (it.kind === 'area' && edgesCross(it.pts.map(P))) flash('Edges cross, so this area is unreliable');
+  buzz([12, 50, 12]);
+}
+function setMode(m) {
+  if (cur) finish();
+  mode = m;
+  document.querySelectorAll('#modes button').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === m));
+}
+function addPoint() {
+  if (cur && cur.kind === 'height') {
+    if (live == null) return flash('Aim at the top of the object');
+    if (Math.abs(live) < 0.01) return flash('Tilt up to the top first');
+    cur.h = live; return finish();
+  }
+  if (!ret) return flash('No surface found yet. Move the phone slowly.');
+  if (cur && ret.snap) {
+    if (cur.kind === 'area' && ret.snap === cur.pts[0] && cur.pts.length >= 3) return finish();
+    if (cur.pts.includes(ret.snap) && !(cur.kind === 'path' && ret.snap === cur.pts[0] && cur.pts.length > 2))
+      return flash('That point is already used');
+  }
+  let pt = ret.snap;
+  if (!pt) {
+    pt = { pos: ret.pos.slice() };
+    // Anchors let ARCore correct a point's position as it learns the room.
+    if (lastHit?.createAnchor) {
+      try {
+        lastHit.createAnchor().then(a => { pt.anchor = a; }, () => {});
+      } catch {}
+    }
+  }
+  cur ??= { kind: mode, pts: [] };
+  cur.pts.push(pt); buzz(12);
+  if (cur.kind === 'line' && cur.pts.length === 2) finish();
+}
+function undo() {
+  if (cur) { cur.pts.pop(); if (!cur.pts.length) cur = null; return; }
+  const it = items.pop(); if (!it) return;
+  saved = saved.filter(s => s !== it.record); store.set('measure.saved', saved);
+  if (it.kind === 'line') cur = { kind: 'line', pts: [it.pts[0]] };
+  else if (it.kind === 'height') cur = { kind: 'height', pts: it.pts };
+  else cur = { kind: it.kind, pts: it.pts };
+  mode = it.kind;
+  document.querySelectorAll('#modes button').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === mode));
+}
+$('add').onclick = addPoint;
+$('undo').onclick = undo;
+$('finish').onclick = finish;
+$('exit').onclick = () => session?.end();
+$('modes').onclick = e => { if (e.target.dataset.m) setMode(e.target.dataset.m); };
+$('ar').addEventListener('beforexrselect', e => e.preventDefault());
+
+/* ---------- drawing ---------- */
+function initGL() {
+  const cv = document.createElement('canvas');
+  gl = cv.getContext('webgl', { xrCompatible: true, alpha: true, antialias: true });
+  if (!gl) throw new Error('WebGL is unavailable');
+  const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); gl.attachShader(prog, o); };
+  prog = gl.createProgram();
+  sh(gl.VERTEX_SHADER, 'attribute vec2 p;attribute vec4 c;varying vec4 v;void main(){v=c;gl_Position=vec4(p,0.,1.);}');
+  sh(gl.FRAGMENT_SHADER, 'precision mediump float;varying vec4 v;void main(){gl_FragColor=vec4(v.rgb*v.a,v.a);}');
+  gl.bindAttribLocation(prog, 0, 'p'); gl.bindAttribLocation(prog, 1, 'c');
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error('Shader failed: ' + gl.getProgramInfoLog(prog));
+  vbuf = gl.createBuffer();
+}
+const WHITE = [1,1,1,1], DARK = [0,0,0,.45], TAPE = [1,.816,.118,1];
+let V, PM, W, H, dpr, verts;
+const mv4 = (m, x, y, z, w) => [0,1,2,3].map(i => m[i]*x + m[i+4]*y + m[i+8]*z + m[i+12]*w);
+const toClip = p => mv4(PM, ...mv4(V, p[0], p[1], p[2], 1));
+function project(p) { const c = toClip(p); return c[3] > 0.02 ? [c[0]/c[3], c[1]/c[3]] : null; }
+const tri = (a, b, c, col) => verts.push(...a, ...col, ...b, ...col, ...c, ...col);
+function line(a, b, px, col) {
+  let A = toClip(a), B = toClip(b); const N = 0.02;
+  if (A[3] < N && B[3] < N) return;
+  if (A[3] < N || B[3] < N) {                     // cut off the part behind the camera
+    const t = (N - A[3]) / (B[3] - A[3]), M = A.map((v, i) => v + (B[i] - v) * t);
+    if (A[3] < N) A = M; else B = M;
+  }
+  const s = [A[0]/A[3], A[1]/A[3]], e = [B[0]/B[3], B[1]/B[3]];
+  const dx = (e[0]-s[0])*W, dy = (e[1]-s[1])*H, l = Math.hypot(dx, dy); if (!l) return;
+  const ox = -dy/l*px*dpr/W, oy = dx/l*px*dpr/H;
+  const q = [[s[0]+ox,s[1]+oy],[s[0]-ox,s[1]-oy],[e[0]+ox,e[1]+oy],[e[0]-ox,e[1]-oy]];
+  tri(q[0], q[1], q[2], col); tri(q[1], q[3], q[2], col);
+}
+function disc(p, r, col) {
+  const c = project(p); if (!c) return;
+  const at = i => [c[0] + Math.cos(i*Math.PI/9)*r*2*dpr/W, c[1] + Math.sin(i*Math.PI/9)*r*2*dpr/H];
+  for (let i = 0; i < 18; i++) tri(c, at(i), at(i+1), col);
+}
+const stroke = (a, b, col) => { line(a, b, 6, DARK); line(a, b, 3, col); };
+const knob = p => { disc(p, 7, DARK); disc(p, 5, WHITE); };
+function ring(m, r, col) {                        // circle lying on the detected surface
+  const at = i => { const a = i*Math.PI/16, x = Math.cos(a)*r, z = Math.sin(a)*r;
+    return [m.pos[0]+m.x[0]*x+m.z[0]*z, m.pos[1]+m.x[1]*x+m.z[1]*z, m.pos[2]+m.x[2]*x+m.z[2]*z]; };
+  for (let i = 0; i < 32; i++) line(at(i), at(i+1), 6, DARK);
+  for (let i = 0; i < 32; i++) line(at(i), at(i+1), 3, col);
+}
+let tagCount = 0;
+function tag(p, text, total) {
+  const c = project(p); if (!c || Math.abs(c[0]) > 1.1 || Math.abs(c[1]) > 1.1) return;
+  const box = $('tags');
+  const el = box.children[tagCount] || box.appendChild(document.createElement('div'));
+  tagCount++;
+  el.className = total ? 'tag total' : 'tag'; el.hidden = false;
+  if (el.textContent !== text) el.textContent = text;
+  el.style.transform = `translate(${(c[0]+1)/2*innerWidth}px,${(1-c[1])/2*innerHeight}px) translate(-50%,-50%)`;
+}
+function drawItem(it, tip) {
+  const ps = it.pts.map(P), col = it === cur ? TAPE : WHITE;
+  if (it.kind === 'height') {
+    const h = it.h ?? tip; if (h == null) return knob(ps[0]);
+    const top = [ps[0][0], ps[0][1] + h, ps[0][2]];
+    stroke(ps[0], top, col); knob(ps[0]); knob(top); tag(mix(ps[0], top, .5), fmtLen(Math.abs(h)), true); return;
+  }
+  const all = tip ? [...ps, tip] : ps, closed = it.kind === 'area' && all.length > 2;
+  for (let i = 0; i < all.length - (closed ? 0 : 1); i++) {
+    const a = all[i], b = all[(i+1) % all.length], d = dist(a, b); if (d < 0.002) continue;
+    stroke(a, b, col); tag(mix(a, b, .5), fmtLen(d));
+  }
+  ps.forEach(knob);
+  if (closed) tag(mul(all.reduce(add3), 1/all.length), fmtArea(polyArea(all)), true);
+  else if (it.kind === 'path' && all.length > 2) tag(add3(all.at(-1), [0, .04, 0]), 'Total ' + fmtLen(pathLen(all)), true);
+}
+
+/* ---------- each camera frame ---------- */
+function updateReticle(frame, origin) {
+  lastHit = null;
+  const hit = hitSource ? frame.getHitTestResults(hitSource)[0] : null, hp = hit?.getPose(refSpace);
+  if (!hp) { ret = null; return; }
+  lastHit = hit;
+  const raw = xyz(hp.transform.position), m = hp.transform.matrix, range = dist(raw, origin);
+  // Small shakes are averaged out; a real move is followed at once.
+  const old = ret && !ret.snap ? ret.pos : null;
+  const pos = old && dist(old, raw) < 0.012 * Math.max(1, range) ? mix(old, raw, .25) : raw;
+  ret = { pos, x: [m[0],m[1],m[2]], z: [m[8],m[9],m[10]], range, snap: null };
+  const c = project(pos); let best = 24;
+  if (c) for (const it of [...items, ...(cur ? [cur] : [])]) for (const pt of it.pts) {
+    const q = project(pt.pos); if (!q || dist(pt.pos, pos) > .3) continue;
+    const d = Math.hypot((q[0]-c[0])*innerWidth/2, (q[1]-c[1])*innerHeight/2);
+    if (d < best) { best = d; ret.snap = pt; ret.pos = pt.pos.slice(); }
+  }
+}
+function updateAnchors(frame) {
+  const seen = new Set();
+  for (const it of [...items, ...(cur ? [cur] : [])]) for (const pt of it.pts) {
+    if (!pt.anchor || seen.has(pt)) continue; seen.add(pt);
+    let ap = null; try { ap = frame.getPose(pt.anchor.anchorSpace, refSpace); } catch {}
+    if (!ap) continue;
+    const a = xyz(ap.transform.position);
+    pt.off ??= sub(pt.pos, a);                    // keep the averaged position, follow the anchor's drift fixes
+    pt.pos = add3(a, pt.off);
+  }
+}
+function hintText(tracking) {
+  if (!tracking) return 'Tracking lost. Point at something with detail.';
+  if (performance.now() < noticeEnd) return notice;
+  if (cur?.kind === 'height') return 'Aim at the top, then tap +';
+  if (!ret) return 'Move the phone slowly to find a surface';
+  if (ret.range > 4) return 'Move closer for a better reading';
+  if (cur?.kind === 'area' && cur.pts.length >= 3) return ret.snap === cur.pts[0] ? 'Tap + to close the shape' : 'Add corners, or tap Finish';
+  if (cur?.kind === 'path' && cur.pts.length >= 2) return 'Add more points, or tap Finish';
+  if (cur) return cur.kind === 'line' ? 'Aim at the other end, then tap +' : 'Aim at the next corner, then tap +';
+  return { line: 'Aim at one end, then tap +', path: 'Aim at the start, then tap +', area: 'Aim at a corner, then tap +', height: 'Aim at the base, on the floor, then tap +' }[mode];
+}
+const setText = (id, t) => { const e = $(id); if (e.textContent !== t) e.textContent = t; };
+function onFrame(_, frame) {
+  const s = frame.session; if (s !== session) return;
+  s.requestAnimationFrame(onFrame);
+  const layer = s.renderState.baseLayer, pose = frame.getViewerPose(refSpace);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
+  gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+  tagCount = 0; verts = []; live = null;
+  const tracking = !!pose && !pose.emulatedPosition;
+  if (pose) {
+    const view = pose.views[0], vp = layer.getViewport(view);
+    V = view.transform.inverse.matrix; PM = view.projectionMatrix;
+    W = vp.width; H = vp.height; dpr = W / innerWidth;
+    gl.viewport(vp.x, vp.y, W, H);
+    const m = pose.transform.matrix, origin = xyz(pose.transform.position), dir = [-m[8], -m[9], -m[10]];
+    updateAnchors(frame); updateReticle(frame, origin);
+    if (!tracking) ret = null;
+    if (cur?.kind === 'height' && tracking) live = heightAt(cur.pts[0].pos, origin, dir);
+    items.forEach(it => drawItem(it));
+    if (cur) drawItem(cur, cur.kind === 'height' ? live : ret?.pos);
+    if (cur?.kind !== 'height') {
+      if (ret) { ring(ret, Math.max(.02, ret.range * .035), ret.snap ? TAPE : WHITE); disc(ret.pos, 4, ret.snap ? TAPE : WHITE); }
+      else disc(add3(origin, dir), 3, [1,1,1,.6]);
+    } else if (live == null) disc(add3(origin, dir), 4, TAPE);
+    if (verts.length) {
+      gl.useProgram(prog); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
+      gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.bindBuffer(gl.ARRAY_BUFFER, vbuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.DYNAMIC_DRAW);
+      gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 24, 0);
+      gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 24, 8);
+      gl.drawArrays(gl.TRIANGLES, 0, verts.length / 6);
+    }
+  } else { ret = null; lastHit = null; }
+  [...$('tags').children].slice(tagCount).forEach(e => { e.hidden = true; });
+
+  let big = '';
+  if (cur?.kind === 'height') big = live == null ? '' : fmtLen(Math.abs(live));
+  else if (cur) {
+    const ps = cur.pts.map(P), all = ret ? [...ps, ret.pos] : ps;
+    if (cur.kind === 'area' && all.length > 2) big = fmtArea(polyArea(all));
+    else if (all.length > 1) big = fmtLen(pathLen(all));
+  } else if (items.length) big = fmt({ kind: items.at(-1).kind, value: items.at(-1).record.value });
+  setText('live', big); setText('hint', hintText(tracking));
+  $('add').disabled = !tracking || (cur?.kind === 'height' ? live == null : !ret);
+  $('undo').disabled = !cur && !items.length;
+  $('finish').disabled = !isComplete(cur);
+}
+
+/* ---------- starting and ending ---------- */
+$('start').onclick = async () => {
+  $('start').disabled = true; say('Starting…');
+  let s;
+  try {
+    s = await navigator.xr.requestSession('immersive-ar', {
+      requiredFeatures: ['hit-test', 'dom-overlay'], optionalFeatures: ['anchors'], domOverlay: { root: $('ar') }
+    });
+    s.addEventListener('end', onEnd);
+    initGL();
+    s.updateRenderState({ baseLayer: new XRWebGLLayer(s, gl) });
+    refSpace = await s.requestReferenceSpace('local');
+    refSpace.addEventListener?.('reset', () => flash('Tracking restarted. Earlier points may have moved.'));
+    const viewer = await s.requestReferenceSpace('viewer');
+    // Flat planes are the most accurate; feature points cover furniture and clutter.
+    try { hitSource = await s.requestHitTestSource({ space: viewer, entityTypes: ['plane', 'point'] }); }
+    catch { hitSource = await s.requestHitTestSource({ space: viewer }); }
+    session = s; items = []; cur = null; ret = null; noticeEnd = 0; setMode(mode);
+    $('home').hidden = true; $('ar').hidden = false;
+    s.requestAnimationFrame(onFrame);
+  } catch (e) {
+    if (s) { try { await s.end(); } catch {} }
+    $('start').disabled = false;
+    say(e.name === 'NotAllowedError' ? 'Chrome needs camera and AR permission. Allow both in the site settings, then try again.'
+      : 'AR could not start: ' + e.message);
+  }
+};
+function onEnd() {
+  if (session && cur) finish();                   // keep a completed shape if the user presses Back
+  session = null; hitSource = null; cur = null; items = []; ret = null; lastHit = null;
+  gl?.getExtension('WEBGL_lose_context')?.loseContext(); gl = null;
+  $('ar').hidden = true; $('home').hidden = false; $('start').disabled = false;
+  say('AR is ready.'); renderHome();
+}
+renderHome(); checkSupport();
+</script>
+</body>
+</html>
