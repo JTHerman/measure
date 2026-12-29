@@ -52,6 +52,7 @@ h2{font-size:21px;margin:0}
 #acts{display:grid;grid-template-columns:96px 84px 96px;gap:18px;align-items:center}
 #ar #add{width:84px;height:84px;border-radius:50%;background:#fff;color:var(--ink);font-size:44px;font-weight:400;line-height:1;padding:0;border:5px solid var(--tape)}
 .tag{position:absolute;left:0;top:0;background:#fff;color:#161616;font-weight:700;font-size:15px;line-height:1;padding:6px 10px;border-radius:14px;white-space:nowrap;pointer-events:none;will-change:transform}
+#away span{display:inline-block}
 .tag.total{background:var(--tape)}
 </style>
 </head>
@@ -80,7 +81,7 @@ h2{font-size:21px;margin:0}
 </div>
 
 <div id="ar" hidden>
-  <div id="tags"></div>
+  <div id="tags"></div><div id="away" class="tag total" hidden><span>➜</span> Your point</div>
   <div id="top"><button id="exit">Exit</button><button id="unitAr"></button></div>
   <div id="hint" role="status"></div>
   <div id="bottom">
@@ -208,7 +209,7 @@ let items = [], cur = null, ret = null, live = null, lastHit = null, hitRaw = nu
 let planeSource = null, pointSource = null, samples = [], nearer = 0;
 let stats, motion;
 function resetTracking() {
-  stats = { points: 0, locked: 0, lost: 0 };
+  stats = { points: 0, locked: 0, lost: 0, shift: 0 };
   motion = { t: 0, o: null, d: null, lin: 0, ang: 0, fastEnd: 0, lo: null, hi: null, lostAt: 0, counted: false };
   samples = []; nearer = 0; hitRaw = null;
 }
@@ -253,7 +254,7 @@ function addPoint() {
   }
   let pt = ret.snap;
   // Anchors can only be made during a camera frame, so the next frame does it.
-  if (!pt) { pt = { pos: steadyPos(), tries: 0 }; stats.points++; }
+  if (!pt) { pt = { pos: steadyPos(), tries: 0, miss: 0 }; stats.points++; }
   cur ??= { kind: mode, pts: [] };
   cur.pts.push(pt); buzz(12);
   if (cur.kind === 'line' && cur.pts.length === 2) finish();
@@ -331,17 +332,35 @@ function tag(p, text, total) {
   if (el.textContent !== text) el.textContent = text;
   el.style.transform = `translate(${(c[0]+1)/2*innerWidth}px,${(1-c[1])/2*innerHeight}px) translate(-50%,-50%)`;
 }
+function labelSpot(a, b) {                        // middle of the part you can see, so the label stays in view
+  const seen = [];
+  for (let i = 0; i <= 40; i++) {
+    const p = mix(a, b, i / 40), c = project(p);
+    if (c && Math.abs(c[0]) < .8 && c[1] < .68 && c[1] > -.38) seen.push(p);
+  }
+  return seen.length ? seen[seen.length >> 1] : mix(a, b, .5);
+}
+function pointAway(p) {                           // arrow at the screen edge toward a point that is out of view
+  const el = $('away'), c = p && project(p);
+  if (!p || c && Math.abs(c[0]) < 1 && Math.abs(c[1]) < 1) { el.hidden = true; return; }
+  const v = mv4(V, ...p, 1), l = Math.hypot(v[0], v[1]) || 1, x = v[0] / l, y = -v[1] / l;
+  const cx = innerWidth / 2, top = 150, bottom = innerHeight - 290, cy = (top + bottom) / 2;
+  const k = Math.min((cx - 60) / Math.max(Math.abs(x), .001), (bottom - top) / 2 / Math.max(Math.abs(y), .001));
+  el.hidden = false;
+  el.style.transform = `translate(${cx + x * k}px,${cy + y * k}px) translate(-50%,-50%)`;
+  el.firstElementChild.style.transform = `rotate(${Math.atan2(y, x)}rad)`;
+}
 function drawItem(it, tip) {
   const ps = it.pts.map(P), col = it === cur ? TAPE : WHITE;
   if (it.kind === 'height') {
     const h = it.h ?? tip; if (h == null) return knob(ps[0]);
     const top = [ps[0][0], ps[0][1] + h, ps[0][2]];
-    stroke(ps[0], top, col); knob(ps[0]); knob(top); tag(mix(ps[0], top, .5), fmtLen(Math.abs(h)), true); return;
+    stroke(ps[0], top, col); knob(ps[0]); knob(top); tag(labelSpot(ps[0], top), fmtLen(Math.abs(h)), true); return;
   }
   const all = tip ? [...ps, tip] : ps, closed = it.kind === 'area' && all.length > 2;
   for (let i = 0; i < all.length - (closed ? 0 : 1); i++) {
     const a = all[i], b = all[(i+1) % all.length], d = dist(a, b); if (d < 0.002) continue;
-    stroke(a, b, col); tag(mix(a, b, .5), fmtLen(d));
+    stroke(a, b, col); tag(labelSpot(a, b), fmtLen(d));
   }
   ps.forEach(knob);
   if (closed) tag(mul(all.reduce(add3), 1/all.length), fmtArea(polyArea(all)), true);
@@ -359,7 +378,7 @@ function steadyPos() {                            // average of the last half se
   return ret.steady ? mul(near.reduce(add3), 1 / near.length) : ret.free.slice();
 }
 function lockPoints(frame) {                      // tie new points to the room so ARCore keeps correcting them
-  for (const pt of cur ? cur.pts : items.at(-1)?.pts ?? []) {
+  for (const pt of [...items, ...(cur ? [cur] : [])].flatMap(it => it.pts)) {
     if (pt.anchor || pt.pending || !(pt.tries < 4)) continue;
     pt.pending = true;
     let job;
@@ -426,10 +445,15 @@ function updateAnchors(frame) {
   for (const it of [...items, ...(cur ? [cur] : [])]) for (const pt of it.pts) {
     if (!pt.anchor || seen.has(pt)) continue; seen.add(pt);
     let ap = null; try { ap = frame.getPose(pt.anchor.anchorSpace, refSpace); } catch {}
-    if (!ap) continue;
-    const a = xyz(ap.transform.position);
+    if (!ap) {                                    // ARCore dropped this anchor: hold the position and make a new one
+      if (++pt.miss > 30) { pt.anchor = pt.off = null; pt.tries = 2; pt.miss = 0; }
+      continue;
+    }
+    pt.miss = 0;
+    const a = xyz(ap.transform.position), before = pt.pos;
     pt.off ??= sub(pt.pos, a);                    // keep the averaged position, follow the anchor's drift fixes
     pt.pos = add3(a, pt.off);
+    stats.shift = Math.max(stats.shift, dist(before, pt.pos));
   }
 }
 function hintText(tracking) {
@@ -478,7 +502,8 @@ function onFrame(_, frame) {
       gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 24, 8);
       gl.drawArrays(gl.TRIANGLES, 0, verts.length / 6);
     }
-  } else { ret = null; lastHit = null; samples = []; }
+    pointAway(cur?.pts.at(-1).pos);
+  } else { ret = null; lastHit = null; samples = []; $('away').hidden = true; }
   [...$('tags').children].slice(tagCount).forEach(e => { e.hidden = true; });
 
   let big = '';
@@ -523,7 +548,7 @@ $('start').onclick = async () => {
 };
 function onEnd() {
   if (session && cur) finish();                   // keep a completed shape if the user presses Back
-  if (session && stats.points) $('diag').textContent = `Last session: tracking lost ${stats.lost} time${stats.lost === 1 ? '' : 's'}, ${Math.min(stats.locked, stats.points)} of ${stats.points} points locked to the room.`;
+  if (session && stats.points) $('diag').textContent = `Last session: tracking lost ${stats.lost} time${stats.lost === 1 ? '' : 's'}, ${Math.min(stats.locked, stats.points)} of ${stats.points} points locked to the room, largest position correction ${fmtLen(stats.shift)}.`;
   session = null; planeSource = pointSource = null; cur = null; items = []; ret = null; lastHit = null;
   gl?.getExtension('WEBGL_lose_context')?.loseContext(); gl = null;
   $('ar').hidden = true; $('home').hidden = false; $('start').disabled = false;
